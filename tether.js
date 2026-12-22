@@ -182,3 +182,57 @@ export function releaseAndLand(tether, landingPad, dt = 1 / 60) {
     speed: landed ? 0 : speed,
   };
 }
+
+/**
+ * Cross from one stationary spacecraft to another, attaching upon arrival.
+ * @param {{ x: number, y: number, angle: number, length: number, attachedTo?: string | null, crossSpeed?: number }} tether
+ * @param {{ id?: string, x: number, y: number }} spacecraftA
+ * @param {{ id?: string, x: number, y: number }} spacecraftB
+ * @param {number} dt Delta time in seconds
+ * @returns {{ crossed: boolean, attachedTo: string | null, remainingDistance: number, angle: number }}
+ */
+export function crossBetweenStationary(tether, spacecraftA, spacecraftB, dt = 1 / 60) {
+  const dx = spacecraftB.x - tether.x;
+  const dy = spacecraftB.y - tether.y;
+  const distance = Math.hypot(dx, dy);
+  const angle = Math.atan2(dy, dx);
+  const crossSpeed = tether.crossSpeed ?? 140;
+
+  if (distance <= 0.5) {
+    tether.x = spacecraftB.x;
+    tether.y = spacecraftB.y;
+    tether.angle = angle;
+    tether.length = 0;
+    tether.attachedTo = spacecraftB.id ?? 'SPACECRAFT_B';
+    return {
+      crossed: true,
+      attachedTo: tether.attachedTo,
+      remainingDistance: 0,
+      angle,
+    };
+  }
+
+  // Release from spacecraftA while crossing toward spacecraftB
+  tether.attachedTo = null;
+  const step = Math.min(distance, crossSpeed * dt);
+  tether.angle = angle;
+  tether.x += Math.cos(angle) * step;
+  tether.y += Math.sin(angle) * step;
+  tether.length = Math.max(0, distance - step);
+
+  const remainingDistance = Math.hypot(spacecraftB.x - tether.x, spacecraftB.y - tether.y);
+  const crossed = remainingDistance <= 0.5;
+  if (crossed) {
+    tether.x = spacecraftB.x;
+    tether.y = spacecraftB.y;
+    tether.length = 0;
+    tether.attachedTo = spacecraftB.id ?? 'SPACECRAFT_B';
+  }
+
+  return {
+    crossed,
+    attachedTo: tether.attachedTo,
+    remainingDistance: crossed ? 0 : remainingDistance,
+    angle,
+  };
+}
