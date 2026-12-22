@@ -641,3 +641,75 @@ export function reachWithLimitedRange(tether, target, dt = 1 / 60) {
     attachedTo: tether.attachedTo ?? null,
   };
 }
+
+/**
+ * Traverse toward a destination while predicting and evading fast-moving space debris.
+ * @param {{ x: number, y: number, angle: number, traverseSpeed?: number }} tether
+ * @param {{ x: number, y: number }} destination
+ * @param {Array<{ x: number, y: number, vx?: number, vy?: number, radius?: number }>} debris
+ * @param {number} dt Delta time in seconds
+ * @returns {{ arrived: boolean, remainingDistance: number, evadedCount: number, x: number, y: number, angle: number }}
+ */
+export function avoidFastMovingDebris(tether, destination, debris = [], dt = 1 / 60) {
+  const dx = destination.x - tether.x;
+  const dy = destination.y - tether.y;
+  const distance = Math.hypot(dx, dy);
+
+  if (distance <= 1) {
+    tether.x = destination.x;
+    tether.y = destination.y;
+    return { arrived: true, remainingDistance: 0, evadedCount: 0, x: tether.x, y: tether.y, angle: tether.angle };
+  }
+
+  let steerX = dx / distance;
+  let steerY = dy / distance;
+  let evadedCount = 0;
+  const lookahead = 0.6;
+
+  for (const item of debris) {
+    const vx = item.vx ?? 0;
+    const vy = item.vy ?? 0;
+    const predX = item.x + vx * lookahead;
+    const predY = item.y + vy * lookahead;
+
+    const ox = tether.x - predX;
+    const oy = tether.y - predY;
+    const predDist = Math.hypot(ox, oy);
+    const safeRadius = (item.radius ?? 16) + 40;
+
+    if (predDist > 0 && predDist < safeRadius) {
+      const urgency = (safeRadius - predDist) / safeRadius;
+      // Steer away from predicted debris position
+      steerX += (ox / predDist) * urgency * 3.0;
+      steerY += (oy / predDist) * urgency * 3.0;
+      evadedCount++;
+    }
+  }
+
+  const steerMag = Math.hypot(steerX, steerY) || 1;
+  const dirX = steerX / steerMag;
+  const dirY = steerY / steerMag;
+
+  const speed = tether.traverseSpeed ?? 140;
+  const step = Math.min(distance, speed * dt);
+
+  tether.angle = Math.atan2(dirY, dirX);
+  tether.x += dirX * step;
+  tether.y += dirY * step;
+
+  const remainingDistance = Math.hypot(destination.x - tether.x, destination.y - tether.y);
+  const arrived = remainingDistance <= 1;
+  if (arrived) {
+    tether.x = destination.x;
+    tether.y = destination.y;
+  }
+
+  return {
+    arrived,
+    remainingDistance: arrived ? 0 : remainingDistance,
+    evadedCount,
+    x: tether.x,
+    y: tether.y,
+    angle: tether.angle,
+  };
+}
