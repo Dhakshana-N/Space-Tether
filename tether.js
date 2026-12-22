@@ -955,3 +955,90 @@ export function reachRecedingSpacecraft(tether, target, dt = 1 / 60) {
     attachedTo: reached ? tether.attachedTo : null,
   };
 }
+
+/**
+ * Complete a final crossing across five spacecraft using all tether skills, then release and land safely.
+ * @param {{ x: number, y: number, angle: number, length: number, attachedTo?: string | null, finalIndex?: number, finalStage?: 'crossing' | 'landing' | 'completed' }} tether
+ * @param {Array<{ id?: string, x: number, y: number, vx?: number, vy?: number }>} spacecraftList Array of 5 spacecraft
+ * @param {Array<{ x: number, y: number, vx?: number, vy?: number, radius?: number }>} debris
+ * @param {{ x: number, y: number }} landingPad
+ * @param {number} dt Delta time in seconds
+ * @returns {{ completed: boolean, stage: 'crossing' | 'landing' | 'completed', currentCraftIndex: number, attachedTo: string | null, remainingDistance: number }}
+ */
+export function completeFinalFiveCrossing(tether, spacecraftList, debris = [], landingPad = { x: 0, y: 0 }, dt = 1 / 60) {
+  if (!Array.isArray(spacecraftList) || spacecraftList.length < 5) {
+    return {
+      completed: false,
+      stage: tether.finalStage ?? 'crossing',
+      currentCraftIndex: tether.finalIndex ?? 0,
+      attachedTo: tether.attachedTo ?? null,
+      remainingDistance: Infinity,
+    };
+  }
+
+  const stage = tether.finalStage ?? 'crossing';
+  if (stage === 'completed') {
+    return {
+      completed: true,
+      stage: 'completed',
+      currentCraftIndex: 4,
+      attachedTo: null,
+      remainingDistance: 0,
+    };
+  }
+
+  if (stage === 'landing') {
+    const landResult = releaseAndLand(tether, landingPad, dt);
+    if (landResult.landed) {
+      tether.finalStage = 'completed';
+    }
+    return {
+      completed: landResult.landed,
+      stage: tether.finalStage ?? 'landing',
+      currentCraftIndex: 4,
+      attachedTo: null,
+      remainingDistance: landResult.remainingDistance,
+    };
+  }
+
+  const index = Math.min(tether.finalIndex ?? 0, 4);
+  const target = spacecraftList[index];
+  const hasNearbyDebris = debris.some((d) => Math.hypot(d.x - tether.x, d.y - tether.y) < 100);
+
+  let remainingDistance;
+  let arrived = false;
+
+  if (hasNearbyDebris) {
+    const evade = avoidFastMovingDebris(tether, target, debris, dt);
+    remainingDistance = evade.remainingDistance;
+    arrived = evade.arrived;
+  } else {
+    const isMoving = (target.vx ?? 0) !== 0 || (target.vy ?? 0) !== 0;
+    if (isMoving) {
+      const nav = navigateBetweenMovingSpacecraft(tether, [target], dt);
+      remainingDistance = nav.remainingDistance;
+      arrived = remainingDistance <= 2;
+    } else {
+      const cross = crossBetweenStationary(tether, target, target, dt);
+      remainingDistance = cross.remainingDistance;
+      arrived = cross.crossed;
+    }
+  }
+
+  if (arrived) {
+    tether.attachedTo = target.id ?? `CRAFT_${index + 1}`;
+    if (index < 4) {
+      tether.finalIndex = index + 1;
+    } else {
+      tether.finalStage = 'landing';
+    }
+  }
+
+  return {
+    completed: false,
+    stage: tether.finalStage ?? 'crossing',
+    currentCraftIndex: tether.finalIndex ?? index,
+    attachedTo: tether.attachedTo ?? null,
+    remainingDistance,
+  };
+}
