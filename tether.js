@@ -344,3 +344,68 @@ export function attachToSlowMovingSpacecraft(tether, spacecraft, maxSpeed = 50) 
     speed: getSpeed(nearest.craft),
   };
 }
+
+/**
+ * Traverse toward a destination while steering around floating debris.
+ * @param {{ x: number, y: number, angle: number, traverseSpeed?: number }} tether
+ * @param {{ x: number, y: number }} destination
+ * @param {Array<{ x: number, y: number, radius?: number }>} debris
+ * @param {number} dt Delta time in seconds
+ * @returns {{ arrived: boolean, remainingDistance: number, avoidedCount: number, x: number, y: number, angle: number }}
+ */
+export function traverseAvoidingDebris(tether, destination, debris = [], dt = 1 / 60) {
+  const dx = destination.x - tether.x;
+  const dy = destination.y - tether.y;
+  const distance = Math.hypot(dx, dy);
+
+  if (distance <= 1) {
+    tether.x = destination.x;
+    tether.y = destination.y;
+    return { arrived: true, remainingDistance: 0, avoidedCount: 0, x: tether.x, y: tether.y, angle: tether.angle };
+  }
+
+  let steerX = dx / distance;
+  let steerY = dy / distance;
+  let avoidedCount = 0;
+
+  for (const item of debris) {
+    const ox = tether.x - item.x;
+    const oy = tether.y - item.y;
+    const distToDebris = Math.hypot(ox, oy);
+    const safeRadius = (item.radius ?? 16) + 28;
+
+    if (distToDebris > 0 && distToDebris < safeRadius) {
+      const strength = (safeRadius - distToDebris) / safeRadius;
+      steerX += (ox / distToDebris) * strength * 2.2;
+      steerY += (oy / distToDebris) * strength * 2.2;
+      avoidedCount++;
+    }
+  }
+
+  const steerMag = Math.hypot(steerX, steerY) || 1;
+  const dirX = steerX / steerMag;
+  const dirY = steerY / steerMag;
+
+  const speed = tether.traverseSpeed ?? 130;
+  const step = Math.min(distance, speed * dt);
+
+  tether.angle = Math.atan2(dirY, dirX);
+  tether.x += dirX * step;
+  tether.y += dirY * step;
+
+  const remainingDistance = Math.hypot(destination.x - tether.x, destination.y - tether.y);
+  const arrived = remainingDistance <= 1;
+  if (arrived) {
+    tether.x = destination.x;
+    tether.y = destination.y;
+  }
+
+  return {
+    arrived,
+    remainingDistance: arrived ? 0 : remainingDistance,
+    avoidedCount,
+    x: tether.x,
+    y: tether.y,
+    angle: tether.angle,
+  };
+}
