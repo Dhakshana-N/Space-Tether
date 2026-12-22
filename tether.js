@@ -304,3 +304,43 @@ export function swingAroundSpacecraft(tether, pivotCraft, dt = 1 / 60) {
     vy: tether.vy,
   };
 }
+
+/**
+ * Find the nearest slowly moving spacecraft (0 < speed <= maxSpeed) and attach the tether to it.
+ * @param {{ x: number, y: number, angle: number, length: number, attachedTo?: string | null }} tether
+ * @param {Array<{ id?: string, x: number, y: number, speed?: number, vx?: number, vy?: number }>} spacecraft
+ * @param {number} maxSpeed Maximum speed threshold to qualify as slowly moving
+ * @returns {{ attached: boolean, target: { id?: string, x: number, y: number } | null, distance: number | null, angle: number, speed: number | null }}
+ */
+export function attachToSlowMovingSpacecraft(tether, spacecraft, maxSpeed = 50) {
+  const getSpeed = (craft) => {
+    if (typeof craft.speed === 'number') return Math.abs(craft.speed);
+    if (typeof craft.vx === 'number' || typeof craft.vy === 'number') {
+      return Math.hypot(craft.vx ?? 0, craft.vy ?? 0);
+    }
+    return 0;
+  };
+
+  const slowMoving = spacecraft.filter((craft) => {
+    const s = getSpeed(craft);
+    return s > 0 && s <= maxSpeed;
+  });
+
+  const nearest = findNearestSpacecraft(tether, slowMoving);
+  if (!nearest) {
+    tether.attachedTo = null;
+    return { attached: false, target: null, distance: null, angle: tether.angle, speed: null };
+  }
+
+  tether.angle = nearest.angle;
+  tether.length = nearest.distance;
+  tether.attachedTo = nearest.craft.id ?? 'SLOW_MOVING';
+
+  return {
+    attached: true,
+    target: nearest.craft,
+    distance: nearest.distance,
+    angle: nearest.angle,
+    speed: getSpeed(nearest.craft),
+  };
+}
