@@ -452,3 +452,73 @@ export function crossThreeSpacecraft(tether, spacecraftList, dt = 1 / 60) {
     remainingDistance: result.remainingDistance,
   };
 }
+
+/**
+ * Use the tether to cross a wide gap between two distant spacecraft.
+ * Extends the tether across the gap to anchor on farCraft, then pulls across.
+ * @param {{ x: number, y: number, angle: number, length: number, attachedTo?: string | null, gapAnchored?: boolean, gapMaxLength?: number, extendSpeed?: number, crossSpeed?: number }} tether
+ * @param {{ id?: string, x: number, y: number }} startCraft
+ * @param {{ id?: string, x: number, y: number }} farCraft
+ * @param {number} dt Delta time in seconds
+ * @returns {{ crossed: boolean, phase: 'extending' | 'crossing' | 'arrived', remainingDistance: number, length: number }}
+ */
+export function crossWideGap(tether, startCraft, farCraft, dt = 1 / 60) {
+  const dx = farCraft.x - tether.x;
+  const dy = farCraft.y - tether.y;
+  const distance = Math.hypot(dx, dy);
+  const angle = Math.atan2(dy, dx);
+  const maxGap = tether.gapMaxLength ?? 800;
+
+  tether.angle = angle;
+
+  if (distance <= 0.5) {
+    tether.x = farCraft.x;
+    tether.y = farCraft.y;
+    tether.length = 0;
+    tether.gapAnchored = false;
+    tether.attachedTo = farCraft.id ?? 'FAR_CRAFT';
+    return { crossed: true, phase: 'arrived', remainingDistance: 0, length: 0 };
+  }
+
+  // Phase 1: Extend tether across the wide gap to reach farCraft
+  if (!tether.gapAnchored) {
+    const extendSpeed = tether.extendSpeed ?? 260;
+    const targetLength = Math.min(distance, maxGap);
+    tether.length = Math.min(targetLength, tether.length + extendSpeed * dt);
+
+    if (tether.length >= distance - 0.5) {
+      tether.gapAnchored = true;
+      tether.attachedTo = farCraft.id ?? 'FAR_CRAFT';
+    } else {
+      return {
+        crossed: false,
+        phase: 'extending',
+        remainingDistance: distance,
+        length: tether.length,
+      };
+    }
+  }
+
+  // Phase 2: Pull across the anchored tether
+  const crossSpeed = tether.crossSpeed ?? 160;
+  const step = Math.min(distance, crossSpeed * dt);
+  tether.x += Math.cos(angle) * step;
+  tether.y += Math.sin(angle) * step;
+  tether.length = Math.max(0, distance - step);
+
+  const remainingDistance = Math.hypot(farCraft.x - tether.x, farCraft.y - tether.y);
+  const arrived = remainingDistance <= 0.5;
+  if (arrived) {
+    tether.x = farCraft.x;
+    tether.y = farCraft.y;
+    tether.length = 0;
+    tether.gapAnchored = false;
+  }
+
+  return {
+    crossed: arrived,
+    phase: arrived ? 'arrived' : 'crossing',
+    remainingDistance: arrived ? 0 : remainingDistance,
+    length: tether.length,
+  };
+}
