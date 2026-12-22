@@ -409,3 +409,46 @@ export function traverseAvoidingDebris(tether, destination, debris = [], dt = 1 
     angle: tether.angle,
   };
 }
+
+/**
+ * Cross a sequence of three spacecraft using the tether.
+ * @param {{ x: number, y: number, angle: number, length: number, attachedTo?: string | null, crossIndex?: number, crossSpeed?: number }} tether
+ * @param {Array<{ id?: string, x: number, y: number }>} spacecraftList Array of 3 spacecraft to cross in order
+ * @param {number} dt Delta time in seconds
+ * @returns {{ completed: boolean, currentIndex: number, attachedTo: string | null, remainingDistance: number }}
+ */
+export function crossThreeSpacecraft(tether, spacecraftList, dt = 1 / 60) {
+  if (!Array.isArray(spacecraftList) || spacecraftList.length < 3) {
+    return { completed: false, currentIndex: tether.crossIndex ?? 0, attachedTo: tether.attachedTo ?? null, remainingDistance: Infinity };
+  }
+
+  const index = tether.crossIndex ?? 0;
+  if (index >= 2) {
+    const finalCraft = spacecraftList[2];
+    const dist = Math.hypot(finalCraft.x - tether.x, finalCraft.y - tether.y);
+    if (dist <= 0.5) {
+      return {
+        completed: true,
+        currentIndex: 2,
+        attachedTo: tether.attachedTo ?? finalCraft.id ?? 'SPACECRAFT_3',
+        remainingDistance: 0,
+      };
+    }
+  }
+
+  const fromCraft = spacecraftList[index];
+  const toCraft = spacecraftList[Math.min(index + 1, 2)];
+  const result = crossBetweenStationary(tether, fromCraft, toCraft, dt);
+
+  if (result.crossed && index < 2) {
+    tether.crossIndex = index + 1;
+  }
+
+  const completed = (tether.crossIndex ?? index) >= 2 && result.crossed;
+  return {
+    completed,
+    currentIndex: tether.crossIndex ?? index,
+    attachedTo: result.attachedTo,
+    remainingDistance: result.remainingDistance,
+  };
+}
