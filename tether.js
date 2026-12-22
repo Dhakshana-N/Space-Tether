@@ -748,3 +748,48 @@ export function releaseAtOptimalMoment(tether, target, angleTolerance = 0.15) {
     targetAngle,
   };
 }
+
+/**
+ * Switch tether anchor mid-flight while preserving linear/angular momentum.
+ * @param {{ x: number, y: number, angle: number, length: number, vx?: number, vy?: number, angularVelocity?: number, maxLength?: number, attachedTo?: string | null }} tether
+ * @param {{ id?: string, x: number, y: number }} newAnchor
+ * @param {number} maxSwitchRange Maximum range to latch onto the new anchor
+ * @returns {{ switched: boolean, previousAnchor: string | null, newAnchorId: string | null, distance: number, angle: number, angularVelocity: number }}
+ */
+export function switchAnchorMidFlight(tether, newAnchor, maxSwitchRange = tether.maxLength ?? 260) {
+  const previousAnchor = tether.attachedTo ?? null;
+  const dx = tether.x - newAnchor.x;
+  const dy = tether.y - newAnchor.y;
+  const distance = Math.hypot(dx, dy);
+  const angle = Math.atan2(dy, dx);
+
+  if (distance > maxSwitchRange) {
+    return {
+      switched: false,
+      previousAnchor,
+      newAnchorId: null,
+      distance,
+      angle: tether.angle,
+      angularVelocity: tether.angularVelocity ?? 0,
+    };
+  }
+
+  const vx = tether.vx ?? 0;
+  const vy = tether.vy ?? 0;
+  const radius = Math.max(1, distance);
+  const tangentialSpeed = -Math.sin(angle) * vx + Math.cos(angle) * vy;
+
+  tether.angle = angle;
+  tether.length = distance;
+  tether.attachedTo = newAnchor.id ?? 'NEW_ANCHOR';
+  tether.angularVelocity = tangentialSpeed / radius;
+
+  return {
+    switched: true,
+    previousAnchor,
+    newAnchorId: tether.attachedTo,
+    distance,
+    angle,
+    angularVelocity: tether.angularVelocity,
+  };
+}
