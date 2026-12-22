@@ -906,3 +906,52 @@ export function traverseDenseDebrisField(tether, destination, debris = [], dt = 
     angle: tether.angle,
   };
 }
+
+/**
+ * Chase and reach a spacecraft that is moving away from the tether.
+ * @param {{ x: number, y: number, angle: number, length: number, attachedTo?: string | null, chaseSpeed?: number, extendSpeed?: number, maxLength?: number }} tether
+ * @param {{ id?: string, x: number, y: number, vx?: number, vy?: number }} target
+ * @param {number} dt Delta time in seconds
+ * @returns {{ reached: boolean, closingSpeed: number, distance: number, length: number, attachedTo: string | null }}
+ */
+export function reachRecedingSpacecraft(tether, target, dt = 1 / 60) {
+  const dx = target.x - tether.x;
+  const dy = target.y - tether.y;
+  const distance = Math.hypot(dx, dy);
+
+  if (distance <= 1) {
+    tether.x = target.x;
+    tether.y = target.y;
+    tether.length = 0;
+    tether.attachedTo = target.id ?? 'RECEDING_CRAFT';
+    return { reached: true, closingSpeed: 0, distance: 0, length: 0, attachedTo: tether.attachedTo };
+  }
+
+  const dirX = dx / distance;
+  const dirY = dy / distance;
+  const targetAwaySpeed = (target.vx ?? 0) * dirX + (target.vy ?? 0) * dirY;
+  const chaseSpeed = Math.max(tether.chaseSpeed ?? 180, targetAwaySpeed + 60);
+
+  const step = Math.min(distance, chaseSpeed * dt);
+  tether.angle = Math.atan2(dirY, dirX);
+  tether.x += dirX * step;
+  tether.y += dirY * step;
+
+  const extendSpeed = tether.extendSpeed ?? 240;
+  const maxLength = tether.maxLength ?? 260;
+  const newDist = Math.hypot(target.x - tether.x, target.y - tether.y);
+  tether.length = Math.min(maxLength, newDist, tether.length + extendSpeed * dt);
+
+  const reached = newDist <= Math.max(1, tether.length);
+  if (reached) {
+    tether.attachedTo = target.id ?? 'RECEDING_CRAFT';
+  }
+
+  return {
+    reached,
+    closingSpeed: chaseSpeed - targetAwaySpeed,
+    distance: newDist,
+    length: tether.length,
+    attachedTo: reached ? tether.attachedTo : null,
+  };
+}
