@@ -68,3 +68,36 @@ export function aimTetherAtNearest(tether, spacecraft, dt = 1 / 60) {
     locked: Math.abs(diff) < 0.06,
   };
 }
+
+/**
+ * Find the nearest stationary spacecraft (speed === 0 or vx/vy === 0) and attach the tether to it.
+ * @param {{ x: number, y: number, angle: number, length: number, attachedTo?: string | null }} tether
+ * @param {Array<{ id?: string, x: number, y: number, speed?: number, vx?: number, vy?: number }>} spacecraft
+ * @returns {{ attached: boolean, target: { id?: string, x: number, y: number } | null, distance: number | null, angle: number }}
+ */
+export function attachTetherToStationary(tether, spacecraft) {
+  const stationary = spacecraft.filter((craft) => {
+    if (typeof craft.speed === 'number') return craft.speed === 0;
+    if (typeof craft.vx === 'number' || typeof craft.vy === 'number') {
+      return (craft.vx ?? 0) === 0 && (craft.vy ?? 0) === 0;
+    }
+    return false;
+  });
+
+  const nearest = findNearestSpacecraft(tether, stationary);
+  if (!nearest) {
+    tether.attachedTo = null;
+    return { attached: false, target: null, distance: null, angle: tether.angle };
+  }
+
+  tether.angle = nearest.angle;
+  tether.length = nearest.distance;
+  tether.attachedTo = nearest.craft.id ?? 'STATIONARY';
+
+  return {
+    attached: true,
+    target: nearest.craft,
+    distance: nearest.distance,
+    angle: nearest.angle,
+  };
+}
