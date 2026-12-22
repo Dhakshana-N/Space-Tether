@@ -101,3 +101,38 @@ export function attachTetherToStationary(tether, spacecraft) {
     angle: nearest.angle,
   };
 }
+
+/**
+ * Reel in the tether to pull its anchor/tip toward the attached spacecraft.
+ * @param {{ x: number, y: number, angle: number, length: number, reelSpeed?: number, minLength?: number }} tether
+ * @param {{ x: number, y: number }} target
+ * @param {number} dt Delta time in seconds
+ * @returns {{ reached: boolean, remainingDistance: number, length: number }}
+ */
+export function reelInTether(tether, target, dt = 1 / 60) {
+  const dx = target.x - tether.x;
+  const dy = target.y - tether.y;
+  const distance = Math.hypot(dx, dy);
+  const reelSpeed = tether.reelSpeed ?? 120;
+  const minLength = tether.minLength ?? 0;
+
+  if (distance <= minLength) {
+    tether.length = Math.max(0, distance);
+    return { reached: true, remainingDistance: distance, length: tether.length };
+  }
+
+  const angle = Math.atan2(dy, dx);
+  const step = Math.min(distance - minLength, reelSpeed * dt);
+
+  tether.angle = angle;
+  tether.x += Math.cos(angle) * step;
+  tether.y += Math.sin(angle) * step;
+  tether.length = Math.max(minLength, distance - step);
+
+  const remainingDistance = Math.hypot(target.x - tether.x, target.y - tether.y);
+  return {
+    reached: remainingDistance <= minLength + 0.001,
+    remainingDistance,
+    length: tether.length,
+  };
+}
