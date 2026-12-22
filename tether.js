@@ -793,3 +793,38 @@ export function switchAnchorMidFlight(tether, newAnchor, maxSwitchRange = tether
     angularVelocity: tether.angularVelocity,
   };
 }
+
+/**
+ * Control angular swing around a moving spacecraft.
+ * @param {{ x: number, y: number, angle: number, length: number, angularVelocity?: number, vx?: number, vy?: number, swingControlAccel?: number }} tether
+ * @param {{ x: number, y: number, vx?: number, vy?: number }} movingCraft
+ * @param {number} targetAngularSpeed Desired angular velocity in rad/s
+ * @param {number} dt Delta time in seconds
+ * @returns {{ angle: number, x: number, y: number, angularVelocity: number, vx: number, vy: number }}
+ */
+export function controlSwingAroundMovingCraft(tether, movingCraft, targetAngularSpeed = 2.0, dt = 1 / 60) {
+  const radius = Math.max(1, tether.length);
+  const accel = tether.swingControlAccel ?? 4.0;
+  const currentOmega = tether.angularVelocity ?? 0;
+
+  const diff = targetAngularSpeed - currentOmega;
+  const step = Math.sign(diff) * Math.min(Math.abs(diff), accel * dt);
+  tether.angularVelocity = currentOmega + step;
+
+  tether.angle = normalizeAngle(tether.angle + tether.angularVelocity * dt);
+  tether.x = movingCraft.x + Math.cos(tether.angle) * radius;
+  tether.y = movingCraft.y + Math.sin(tether.angle) * radius;
+
+  const tangentialSpeed = tether.angularVelocity * radius;
+  tether.vx = (movingCraft.vx ?? 0) - Math.sin(tether.angle) * tangentialSpeed;
+  tether.vy = (movingCraft.vy ?? 0) + Math.cos(tether.angle) * tangentialSpeed;
+
+  return {
+    angle: tether.angle,
+    x: tether.x,
+    y: tether.y,
+    angularVelocity: tether.angularVelocity,
+    vx: tether.vx,
+    vy: tether.vy,
+  };
+}
