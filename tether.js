@@ -587,3 +587,57 @@ export function navigateBetweenMovingSpacecraft(tether, spacecraftList, dt = 1 /
     angle: tether.angle,
   };
 }
+
+/**
+ * Reach a spacecraft when the tether has a limited maximum range.
+ * Approaches until within maxRange, then extends the tether to attach.
+ * @param {{ x: number, y: number, angle: number, length: number, maxLength?: number, attachedTo?: string | null, approachSpeed?: number, extendSpeed?: number }} tether
+ * @param {{ id?: string, x: number, y: number }} target
+ * @param {number} dt Delta time in seconds
+ * @returns {{ reached: boolean, inRange: boolean, distance: number, maxRange: number, length: number, attachedTo: string | null }}
+ */
+export function reachWithLimitedRange(tether, target, dt = 1 / 60) {
+  const maxRange = tether.maxLength ?? 200;
+  const dx = target.x - tether.x;
+  const dy = target.y - tether.y;
+  const distance = Math.hypot(dx, dy);
+  const angle = Math.atan2(dy, dx);
+
+  tether.angle = angle;
+
+  if (distance > maxRange) {
+    const approachSpeed = tether.approachSpeed ?? 90;
+    const step = Math.min(distance - maxRange, approachSpeed * dt);
+    tether.x += Math.cos(angle) * step;
+    tether.y += Math.sin(angle) * step;
+    tether.length = 0;
+    tether.attachedTo = null;
+
+    const newDist = Math.hypot(target.x - tether.x, target.y - tether.y);
+    return {
+      reached: false,
+      inRange: newDist <= maxRange,
+      distance: newDist,
+      maxRange,
+      length: tether.length,
+      attachedTo: null,
+    };
+  }
+
+  const extendSpeed = tether.extendSpeed ?? 220;
+  tether.length = Math.min(distance, tether.length + extendSpeed * dt);
+  const reached = tether.length >= distance - 0.5;
+  if (reached) {
+    tether.length = distance;
+    tether.attachedTo = target.id ?? 'TARGET';
+  }
+
+  return {
+    reached,
+    inRange: true,
+    distance,
+    maxRange,
+    length: tether.length,
+    attachedTo: tether.attachedTo ?? null,
+  };
+}
