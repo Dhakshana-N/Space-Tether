@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2D Space Tether — Nearest Spacecraft Targeting</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #050811;
+      color: #e6eefc;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+    .hud {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      background: rgba(8, 14, 28, 0.82);
+      border: 1px solid rgba(90, 160, 255, 0.35);
+      border-radius: 10px;
+      padding: 14px 16px;
+      min-width: 260px;
+      backdrop-filter: blur(8px);
+      pointer-events: none;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+    }
+    .hud h1 {
+      font-size: 13px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #7cc0ff;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #38f2a2;
+      box-shadow: 0 0 8px #38f2a2;
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      margin: 5px 0;
+      color: #b7c9e8;
+    }
+    .row span:last-child {
+      color: #ffffff;
+      font-weight: 600;
+    }
+    .controls {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      background: rgba(8, 14, 28, 0.85);
+      border: 1px solid rgba(90, 160, 255, 0.3);
+      border-radius: 999px;
+      padding: 8px 12px;
+      backdrop-filter: blur(8px);
+    }
+    button {
+      background: rgba(34, 62, 110, 0.65);
+      color: #e6eefc;
+      border: 1px solid rgba(110, 175, 255, 0.4);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover {
+      background: rgba(56, 102, 180, 0.85);
+      border-color: #8cc8ff;
+    }
+    button.active {
+      background: rgba(35, 168, 120, 0.35);
+      border-color: #38f2a2;
+      color: #b7ffde;
+    }
+    .hint {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      font-size: 11px;
+      color: rgba(190, 210, 240, 0.7);
+      background: rgba(8, 14, 28, 0.6);
+      border: 1px solid rgba(90, 160, 255, 0.2);
+      border-radius: 8px;
+      padding: 8px 12px;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="sim"></canvas>
+
+  <div class="hud">
+    <h1><span class="dot" id="statusDot"></span>Tether Control</h1>
+    <div class="row"><span>Mode</span><span id="hudMode">AUTO (NEAREST)</span></div>
+    <div class="row"><span>Target</span><span id="hudTarget">--</span></div>
+    <div class="row"><span>Distance</span><span id="hudDist">--</span></div>
+    <div class="row"><span>Bearing</span><span id="hudAngle">--</span></div>
+    <div class="row"><span>Spacecraft</span><span id="hudCount">0</span></div>
+    <div class="row"><span>Lock</span><span id="hudLock">SEARCHING</span></div>
+  </div>
+
+  <div class="hint">Click anywhere to spawn a spacecraft</div>
+
+  <div class="controls">
+    <button id="btnMode" class="active">Auto-Aim: ON</button>
+    <button id="btnPause">Pause</button>
+    <button id="btnSpawn">+ Spawn</button>
+    <button id="btnClear">Clear</button>
+    <button id="btnReset">Reset</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('sim');
+    const ctx = canvas.getContext('2d');
+
+    const hudMode = document.getElementById('hudMode');
+    const hudTarget = document.getElementById('hudTarget');
+    const hudDist = document.getElementById('hudDist');
+    const hudAngle = document.getElementById('hudAngle');
+    const hudCount = document.getElementById('hudCount');
+    const hudLock = document.getElementById('hudLock');
+    const statusDot = document.getElementById('statusDot');
+
+    const btnMode = document.getElementById('btnMode');
+    const btnPause = document.getElementById('btnPause');
+    const btnSpawn = document.getElementById('btnSpawn');
+    const btnClear = document.getElementById('btnClear');
+    const btnReset = document.getElementById('btnReset');
+
+    let width = 0, height = 0, cx = 0, cy = 0;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const stars = [];
+    const spacecraft = [];
+    let nextId = 1;
+
+    let autoAim = true;
+    let paused = false;
+    let pointer = { x: 0, y: 0, active: false };
+
+    const tether = {
+      angle: 0,
+      length: 130,
+      minLength: 70,
+      maxLength: 260,
+      turnSpeed: 5.5
+    };
+
+    function resize() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      cx = width / 2;
+      cy = height / 2;
+      initStars();
+    }
+
+    function initStars() {
+      stars.length = 0;
+      const count = Math.floor((width * height) / 6500);
+      for (let i = 0; i < count; i++) {
+        stars.push({
+          x: Math.random() * width,
+          y: Math.random() * height,
+          r: Math.random() * 1.4 + 0.3,
+          a: Math.random() * 0.65 + 0.25
+        });
+      }
+    }
+
+    function spawnCraft(x, y) {
+      const hasPos = typeof x === 'number' && typeof y === 'number';
+      const maxR = Math.min(width, height) * 0.44;
+      const r = hasPos ? Math.hypot(x - cx, y - cy) : 110 + Math.random() * (maxR - 110);
+      const angle = hasPos ? Math.atan2(y - cy, x - cx) : Math.random() * Math.PI * 2;
+      const dir = Math.random() < 0.5 ? 1 : -1;
+      const speed = (0.18 + Math.random() * 0.42) * (160 / Math.max(r, 90)) * dir;
+      const wobble = 0.08 + Math.random() * 0.14;
+      const colors = ['#7cc0ff', '#ffd166', '#ff8fa3', '#b89cff', '#6ee7ff'];
+
+      spacecraft.push({
+        id: `SC-${String(nextId++).padStart(2, '0')}`,
+        baseR: Math.max(75, r),
+        r: Math.max(75, r),
+        angle,
+        speed,
+        wobbleAmp: 12 + Math.random() * 32,
+        wobbleFreq: wobble,
+        phase: Math.random() * Math.PI * 2,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        x: cx + Math.cos(angle) * r,
+        y: cy + Math.sin(angle) * r
+      });
+    }
+
+    function resetSim() {
+      spacecraft.length = 0;
+      nextId = 1;
+      for (let i = 0; i < 6; i++) spawnCraft();
+    }
+
+    function normalizeAngle(a) {
+      while (a > Math.PI) a -= Math.PI * 2;
+      while (a < -Math.PI) a += Math.PI * 2;
+      return a;
+    }
+
+    let time = 0;
+    let last = performance.now();
+
+    function findNearest() {
+      let best = null;
+      let bestDist = Infinity;
+      for (const sc of spacecraft) {
+        const d = Math.hypot(sc.x - cx, sc.y - cy);
+        if (d < bestDist) {
+          bestDist = d;
+          best = sc;
+        }
+      }
+      return best ? { craft: best, dist: bestDist } : null;
+    }
+
+    function update(dt) {
+      if (!paused) {
+        time += dt;
+        for (const sc of spacecraft) {
+          sc.angle += sc.speed * dt;
+          sc.r = Math.max(68, sc.baseR + Math.sin(time * sc.wobbleFreq * 4 + sc.phase) * sc.wobbleAmp);
+          sc.x = cx + Math.cos(sc.angle) * sc.r;
+          sc.y = cy + Math.sin(sc.angle) * sc.r;
+        }
+      }
+
+      let targetAngle = tether.angle;
+      let targetLength = tether.length;
+      let targetInfo = null;
+
+      if (autoAim) {
+        targetInfo = findNearest();
+        if (targetInfo) {
+          targetAngle = Math.atan2(targetInfo.craft.y - cy, targetInfo.craft.x - cx);
+          targetLength = Math.min(tether.maxLength, Math.max(tether.minLength, targetInfo.dist - 22));
+        }
+      } else if (pointer.active) {
+        const dx = pointer.x - cx;
+        const dy = pointer.y - cy;
+        targetAngle = Math.atan2(dy, dx);
+        targetLength = Math.min(tether.maxLength, Math.max(tether.minLength, Math.hypot(dx, dy)));
+      }
+
+      const diff = normalizeAngle(targetAngle - tether.angle);
+      const step = Math.sign(diff) * Math.min(Math.abs(diff), tether.turnSpeed * dt);
+      tether.angle = normalizeAngle(tether.angle + step);
+      tether.length += (targetLength - tether.length) * Math.min(1, dt * 6);
+
+      const locked = targetInfo ? Math.abs(diff) < 0.06 : false;
+
+      hudMode.textContent = autoAim ? 'AUTO (NEAREST)' : 'MANUAL (CURSOR)';
+      hudCount.textContent = String(spacecraft.length);
+      if (targetInfo) {
+        hudTarget.textContent = targetInfo.craft.id;
+        hudDist.textContent = `${Math.round(targetInfo.dist)} m`;
+        const deg = ((targetAngle * 180) / Math.PI + 360) % 360;
+        hudAngle.textContent = `${deg.toFixed(1)}°`;
+        hudLock.textContent = locked ? 'LOCKED' : 'TRACKING';
+        hudLock.style.color = locked ? '#38f2a2' : '#ffd166';
+        statusDot.style.background = locked ? '#38f2a2' : '#ffd166';
+        statusDot.style.boxShadow = locked ? '0 0 8px #38f2a2' : '0 0 8px #ffd166';
+      } else {
+        hudTarget.textContent = autoAim ? 'NONE' : 'CURSOR';
+        hudDist.textContent = autoAim ? '--' : `${Math.round(tether.length)} m`;
+        const deg = ((tether.angle * 180) / Math.PI + 360) % 360;
+        hudAngle.textContent = `${deg.toFixed(1)}°`;
+        hudLock.textContent = autoAim ? 'IDLE' : 'MANUAL';
+        hudLock.style.color = '#7cc0ff';
+        statusDot.style.background = '#7cc0ff';
+        statusDot.style.boxShadow = '0 0 8px #7cc0ff';
+      }
+
+      return targetInfo;
+    }
+
+    function drawBackground() {
+      ctx.fillStyle = '#050811';
+      ctx.fillRect(0, 0, width, height);
+
+      for (const s of stars) {
+        ctx.fillStyle = `rgba(220, 235, 255, ${s.a})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.strokeStyle = 'rgba(70, 130, 220, 0.12)';
+      ctx.lineWidth = 1;
+      for (let r = 80; r <= 480; r += 80) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = 'rgba(70, 130, 220, 0.08)';
+      ctx.beginPath();
+      ctx.moveTo(cx, 0); ctx.lineTo(cx, height);
+      ctx.moveTo(0, cy); ctx.lineTo(width, cy);
+      ctx.stroke();
+    }
+
+    function drawSpacecraft(sc, isTarget) {
+      ctx.save();
+      ctx.translate(sc.x, sc.y);
+      ctx.rotate(sc.angle + Math.PI / 2);
+
+      if (isTarget) {
+        ctx.save();
+        ctx.rotate(-sc.angle - Math.PI / 2);
+        ctx.strokeStyle = '#38f2a2';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 20 + Math.sin(time * 6) * 2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Solar panels
+      ctx.fillStyle = '#1e4b8a';
+      ctx.strokeStyle = sc.color;
+      ctx.lineWidth = 1;
+      ctx.fillRect(-14, -3, 8, 6);
+      ctx.strokeRect(-14, -3, 8, 6);
+      ctx.fillRect(6, -3, 8, 6);
+      ctx.strokeRect(6, -3, 8, 6);
+
+      // Craft body
+      ctx.fillStyle = sc.color;
+      ctx.beginPath();
+      ctx.moveTo(0, -7);
+      ctx.lineTo(5, 5);
+      ctx.lineTo(-5, 5);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+
+      // Label
+      ctx.fillStyle = isTarget ? '#38f2a2' : 'rgba(200, 220, 250, 0.72)';
+      ctx.font = '11px ui-monospace, monospace';
+      ctx.fillText(sc.id, sc.x + 16, sc.y - 12);
+    }
+
+    function drawTether(targetInfo) {
+      const tipX = cx + Math.cos(tether.angle) * tether.length;
+      const tipY = cy + Math.sin(tether.angle) * tether.length;
+
+      // Dashed range line to nearest target
+      if (targetInfo) {
+        ctx.save();
+        ctx.setLineDash([5, 6]);
+        ctx.strokeStyle = 'rgba(56, 242, 162, 0.35)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(targetInfo.craft.x, targetInfo.craft.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Tether glow + cable
+      ctx.save();
+      ctx.strokeStyle = 'rgba(56, 242, 162, 0.28)';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(tipX, tipY);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#6dffbd';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(tipX, tipY);
+      ctx.stroke();
+      ctx.restore();
+
+      // End effector / grapple tip
+      ctx.save();
+      ctx.translate(tipX, tipY);
+      ctx.rotate(tether.angle);
+      ctx.strokeStyle = '#b7ffde';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-4, -7);
+      ctx.lineTo(6, -5);
+      ctx.moveTo(-4, 7);
+      ctx.lineTo(6, 5);
+      ctx.stroke();
+      ctx.fillStyle = '#38f2a2';
+      ctx.beginPath();
+      ctx.arc(0, 0, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Central station
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(tether.angle);
+      ctx.fillStyle = '#182642';
+      ctx.strokeStyle = '#7cc0ff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#7cc0ff';
+      ctx.beginPath();
+      ctx.moveTo(18, 0);
+      ctx.lineTo(10, -5);
+      ctx.lineTo(10, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function frame(now) {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+
+      const targetInfo = update(dt);
+      drawBackground();
+      drawTether(targetInfo);
+
+      for (const sc of spacecraft) {
+        drawSpacecraft(sc, targetInfo && targetInfo.craft === sc);
+      }
+
+      requestAnimationFrame(frame);
+    }
+
+    canvas.addEventListener('pointermove', (e) => {
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+      pointer.active = true;
+    });
+
+    canvas.addEventListener('click', (e) => {
+      spawnCraft(e.clientX, e.clientY);
+    });
+
+    btnMode.addEventListener('click', () => {
+      autoAim = !autoAim;
+      btnMode.textContent = autoAim ? 'Auto-Aim: ON' : 'Auto-Aim: OFF';
+      btnMode.classList.toggle('active', autoAim);
+    });
+
+    btnPause.addEventListener('click', () => {
+      paused = !paused;
+      btnPause.textContent = paused ? 'Resume' : 'Pause';
+    });
+
+    btnSpawn.addEventListener('click', () => spawnCraft());
+    btnClear.addEventListener('click', () => { spacecraft.length = 0; });
+    btnReset.addEventListener('click', resetSim);
+
+    window.addEventListener('resize', resize);
+    resize();
+    resetSim();
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
