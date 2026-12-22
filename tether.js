@@ -265,3 +265,42 @@ export function adjustTetherLength(tether, targetLength, anchor, dt = 1 / 60) {
     atTarget: Math.abs(clampedTarget - tether.length) <= 0.001,
   };
 }
+
+/**
+ * Swing around a pivot spacecraft using angular momentum.
+ * @param {{ x: number, y: number, angle: number, length: number, angularVelocity?: number, vx?: number, vy?: number, damping?: number }} tether
+ * @param {{ x: number, y: number }} pivotCraft
+ * @param {number} dt Delta time in seconds
+ * @returns {{ angle: number, x: number, y: number, angularVelocity: number, vx: number, vy: number }}
+ */
+export function swingAroundSpacecraft(tether, pivotCraft, dt = 1 / 60) {
+  const radius = Math.max(1, tether.length);
+  const damping = tether.damping ?? 1;
+
+  if (typeof tether.angularVelocity !== 'number') {
+    const vx = tether.vx ?? 0;
+    const vy = tether.vy ?? 0;
+    // Project linear velocity onto the tangent vector (-sin(angle), cos(angle))
+    const tangentialSpeed = -Math.sin(tether.angle) * vx + Math.cos(tether.angle) * vy;
+    tether.angularVelocity = tangentialSpeed / radius || 1.5;
+  }
+
+  tether.angularVelocity *= damping;
+  tether.angle = normalizeAngle(tether.angle + tether.angularVelocity * dt);
+
+  tether.x = pivotCraft.x + Math.cos(tether.angle) * radius;
+  tether.y = pivotCraft.y + Math.sin(tether.angle) * radius;
+
+  const tangentialSpeed = tether.angularVelocity * radius;
+  tether.vx = -Math.sin(tether.angle) * tangentialSpeed;
+  tether.vy = Math.cos(tether.angle) * tangentialSpeed;
+
+  return {
+    angle: tether.angle,
+    x: tether.x,
+    y: tether.y,
+    angularVelocity: tether.angularVelocity,
+    vx: tether.vx,
+    vy: tether.vy,
+  };
+}
