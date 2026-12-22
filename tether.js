@@ -713,3 +713,38 @@ export function avoidFastMovingDebris(tether, destination, debris = [], dt = 1 /
     angle: tether.angle,
   };
 }
+
+/**
+ * Release the tether at the optimal moment when tangential velocity aligns with the target.
+ * @param {{ x: number, y: number, vx?: number, vy?: number, length: number, attachedTo?: string | null }} tether
+ * @param {{ x: number, y: number }} target
+ * @param {number} angleTolerance Maximum alignment error in radians to trigger release
+ * @returns {{ released: boolean, alignmentError: number, vx: number, vy: number, targetAngle: number }}
+ */
+export function releaseAtOptimalMoment(tether, target, angleTolerance = 0.15) {
+  const vx = tether.vx ?? 0;
+  const vy = tether.vy ?? 0;
+  const targetAngle = Math.atan2(target.y - tether.y, target.x - tether.x);
+
+  const speed = Math.hypot(vx, vy);
+  if (speed === 0) {
+    return { released: false, alignmentError: Infinity, vx, vy, targetAngle };
+  }
+
+  const velocityAngle = Math.atan2(vy, vx);
+  const alignmentError = Math.abs(normalizeAngle(targetAngle - velocityAngle));
+  const released = alignmentError <= angleTolerance;
+
+  if (released) {
+    tether.attachedTo = null;
+    tether.length = 0;
+  }
+
+  return {
+    released,
+    alignmentError,
+    vx,
+    vy,
+    targetAngle,
+  };
+}
