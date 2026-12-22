@@ -828,3 +828,81 @@ export function controlSwingAroundMovingCraft(tether, movingCraft, targetAngular
     vy: tether.vy,
   };
 }
+
+/**
+ * Navigate through a dense debris field by evaluating candidate steering angles for maximum clearance.
+ * @param {{ x: number, y: number, angle: number, traverseSpeed?: number }} tether
+ * @param {{ x: number, y: number }} destination
+ * @param {Array<{ x: number, y: number, vx?: number, vy?: number, radius?: number }>} debris
+ * @param {number} dt Delta time in seconds
+ * @returns {{ arrived: boolean, remainingDistance: number, clearance: number, nearbyDebris: number, x: number, y: number, angle: number }}
+ */
+export function traverseDenseDebrisField(tether, destination, debris = [], dt = 1 / 60) {
+  const dx = destination.x - tether.x;
+  const dy = destination.y - tether.y;
+  const distance = Math.hypot(dx, dy);
+
+  if (distance <= 1) {
+    tether.x = destination.x;
+    tether.y = destination.y;
+    return { arrived: true, remainingDistance: 0, clearance: Infinity, nearbyDebris: 0, x: tether.x, y: tether.y, angle: tether.angle };
+  }
+
+  const goalAngle = Math.atan2(dy, dx);
+  const candidateOffsets = [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.5, -1.5];
+  const probeDist = 45;
+  const baseSpeed = tether.traverseSpeed ?? 120;
+
+  let bestAngle = goalAngle;
+  let bestScore = -Infinity;
+  let bestClearance = Infinity;
+
+  for (const offset of candidateOffsets) {
+    const angle = normalizeAngle(goalAngle + offset);
+    const probeX = tether.x + Math.cos(angle) * probeDist;
+    const probeY = tether.y + Math.sin(angle) * probeDist;
+
+    let minClearance = Infinity;
+    for (const item of debris) {
+      const ix = item.x + (item.vx ?? 0) * 0.3;
+      const iy = item.y + (item.vy ?? 0) * 0.3;
+      const c = Math.hypot(probeX - ix, probeY - iy) - (item.radius ?? 14);
+      if (c < minClearance) minClearance = c;
+    }
+
+    const goalAlignment = Math.cos(offset);
+    const clearanceScore = Math.min(minClearance, 80) / 80;
+    const score = goalAlignment * 1.2 + clearanceScore * 2.0;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestAngle = angle;
+      bestClearance = minClearance;
+    }
+  }
+
+  const nearbyDebris = debris.filter((d) => Math.hypot(d.x - tether.x, d.y - tether.y) < 90).length;
+  const speedScale = bestClearance < 25 ? 0.55 : 1.0;
+  const step = Math.min(distance, baseSpeed * speedScale * dt);
+
+  tether.angle = bestAngle;
+  tether.x += Math.cos(bestAngle) * step;
+  tether.y += Math.sin(bestAngle) * step;
+
+  const remainingDistance = Math.hypot(destination.x - tether.x, destination.y - tether.y);
+  const arrived = remainingDistance <= 1;
+  if (arrived) {
+    tether.x = destination.x;
+    tether.y = destination.y;
+  }
+
+  return {
+    arrived,
+    remainingDistance: arrived ? 0 : remainingDistance,
+    clearance: bestClearance,
+    nearbyDebris,
+    x: tether.x,
+    y: tether.y,
+    angle: tether.angle,
+  };
+}
