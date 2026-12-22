@@ -522,3 +522,68 @@ export function crossWideGap(tether, startCraft, farCraft, dt = 1 / 60) {
     length: tether.length,
   };
 }
+
+/**
+ * Navigate between a list of moving spacecraft using predictive lead interception.
+ * @param {{ x: number, y: number, angle: number, length: number, attachedTo?: string | null, navIndex?: number, navigateSpeed?: number }} tether
+ * @param {Array<{ id?: string, x: number, y: number, vx?: number, vy?: number }>} spacecraftList
+ * @param {number} dt Delta time in seconds
+ * @returns {{ completed: boolean, currentIndex: number, targetId: string | null, remainingDistance: number, x: number, y: number, angle: number }}
+ */
+export function navigateBetweenMovingSpacecraft(tether, spacecraftList, dt = 1 / 60) {
+  if (!Array.isArray(spacecraftList) || spacecraftList.length === 0) {
+    return {
+      completed: false,
+      currentIndex: tether.navIndex ?? 0,
+      targetId: null,
+      remainingDistance: Infinity,
+      x: tether.x,
+      y: tether.y,
+      angle: tether.angle,
+    };
+  }
+
+  const index = Math.min(tether.navIndex ?? 0, spacecraftList.length - 1);
+  const target = spacecraftList[index];
+  const speed = tether.navigateSpeed ?? 165;
+
+  const rawDist = Math.hypot(target.x - tether.x, target.y - tether.y);
+  const leadTime = Math.min(0.4, rawDist / Math.max(speed, 1));
+  const aimX = target.x + (target.vx ?? 0) * leadTime;
+  const aimY = target.y + (target.vy ?? 0) * leadTime;
+
+  const dx = aimX - tether.x;
+  const dy = aimY - tether.y;
+  const aimDist = Math.hypot(dx, dy) || 1;
+  const angle = Math.atan2(dy, dx);
+  const step = Math.min(rawDist, speed * dt);
+
+  tether.angle = angle;
+  tether.x += (dx / aimDist) * step;
+  tether.y += (dy / aimDist) * step;
+
+  const remainingDistance = Math.hypot(target.x - tether.x, target.y - tether.y);
+  const reachedTarget = remainingDistance <= 2;
+
+  if (reachedTarget) {
+    tether.x = target.x;
+    tether.y = target.y;
+    tether.attachedTo = target.id ?? `CRAFT_${index + 1}`;
+    if (index < spacecraftList.length - 1) {
+      tether.navIndex = index + 1;
+    }
+  } else {
+    tether.attachedTo = null;
+  }
+
+  const completed = reachedTarget && index === spacecraftList.length - 1;
+  return {
+    completed,
+    currentIndex: tether.navIndex ?? index,
+    targetId: target.id ?? `CRAFT_${index + 1}`,
+    remainingDistance: reachedTarget ? 0 : remainingDistance,
+    x: tether.x,
+    y: tether.y,
+    angle: tether.angle,
+  };
+}
