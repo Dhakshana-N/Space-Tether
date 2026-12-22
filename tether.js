@@ -136,3 +136,49 @@ export function reelInTether(tether, target, dt = 1 / 60) {
     length: tether.length,
   };
 }
+
+/**
+ * Release the attached tether and guide the craft to land safely on a landing pad.
+ * @param {{ x: number, y: number, angle: number, length: number, attachedTo?: string | null, landingSpeed?: number }} tether
+ * @param {{ x: number, y: number }} landingPad
+ * @param {number} dt Delta time in seconds
+ * @returns {{ released: boolean, landed: boolean, remainingDistance: number, speed: number }}
+ */
+export function releaseAndLand(tether, landingPad, dt = 1 / 60) {
+  tether.attachedTo = null;
+  tether.length = 0;
+
+  const dx = landingPad.x - tether.x;
+  const dy = landingPad.y - tether.y;
+  const distance = Math.hypot(dx, dy);
+
+  if (distance <= 0.5) {
+    tether.x = landingPad.x;
+    tether.y = landingPad.y;
+    return { released: true, landed: true, remainingDistance: 0, speed: 0 };
+  }
+
+  const maxSpeed = tether.landingSpeed ?? 80;
+  // Soften approach speed when close to the pad
+  const speed = Math.min(maxSpeed, Math.max(12, distance * 1.5));
+  const step = Math.min(distance, speed * dt);
+  const angle = Math.atan2(dy, dx);
+
+  tether.angle = angle;
+  tether.x += Math.cos(angle) * step;
+  tether.y += Math.sin(angle) * step;
+
+  const remainingDistance = Math.hypot(landingPad.x - tether.x, landingPad.y - tether.y);
+  const landed = remainingDistance <= 0.5;
+  if (landed) {
+    tether.x = landingPad.x;
+    tether.y = landingPad.y;
+  }
+
+  return {
+    released: true,
+    landed,
+    remainingDistance: landed ? 0 : remainingDistance,
+    speed: landed ? 0 : speed,
+  };
+}
