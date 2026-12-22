@@ -236,3 +236,32 @@ export function crossBetweenStationary(tether, spacecraftA, spacecraftB, dt = 1 
     angle,
   };
 }
+
+/**
+ * Adjust tether length to control movement along the current tether angle relative to an anchor.
+ * @param {{ x: number, y: number, angle: number, length: number, minLength?: number, maxLength?: number, adjustSpeed?: number }} tether
+ * @param {number} targetLength
+ * @param {{ x: number, y: number }} anchor
+ * @param {number} dt Delta time in seconds
+ * @returns {{ length: number, x: number, y: number, atTarget: boolean }}
+ */
+export function adjustTetherLength(tether, targetLength, anchor, dt = 1 / 60) {
+  const minLength = tether.minLength ?? 20;
+  const maxLength = tether.maxLength ?? 300;
+  const adjustSpeed = tether.adjustSpeed ?? 100;
+
+  const clampedTarget = Math.min(maxLength, Math.max(minLength, targetLength));
+  const diff = clampedTarget - tether.length;
+  const step = Math.sign(diff) * Math.min(Math.abs(diff), adjustSpeed * dt);
+
+  tether.length += step;
+  tether.x = anchor.x + Math.cos(tether.angle) * tether.length;
+  tether.y = anchor.y + Math.sin(tether.angle) * tether.length;
+
+  return {
+    length: tether.length,
+    x: tether.x,
+    y: tether.y,
+    atTarget: Math.abs(clampedTarget - tether.length) <= 0.001,
+  };
+}
